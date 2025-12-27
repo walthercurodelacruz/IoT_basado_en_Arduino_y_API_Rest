@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ARDUINO CONTROL // ROOT ACCESS</title>
+    <style>
+        :root {
+            --neon-color: #0f0; /* Verde Hacker */
+            --bg-color: #050505;
+            --dim-color: #003300;
+            --alert-color: #ff003c;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--neon-color);
+            font-family: 'Courier New', Courier, monospace;
+            margin: 0;
+            padding: 20px;
+            overflow-x: hidden;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        /* Efecto Monitor CRT */
+        body::before {
+            content: " ";
+            display: block;
+            position: absolute;
+            top: 0;
+            left: 0;
+            bottom: 0;
+            right: 0;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
+            z-index: 2;
+            background-size: 100% 2px, 3px 100%;
+            pointer-events: none;
+        }
+
+        h1 {
+            text-shadow: 0 0 10px var(--neon-color);
+            border-bottom: 2px solid var(--neon-color);
+            padding-bottom: 10px;
+            width: 100%;
+            max-width: 800px;
+            text-align: center;
+            letter-spacing: 5px;
+        }
+
+        .status-bar {
+            width: 100%;
+            max-width: 800px;
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 20px;
+            border: 1px solid var(--dim-color);
+            padding: 10px;
+            box-sizing: border-box;
+            background: rgba(0, 20, 0, 0.5);
+        }
+
+        .grid-container {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 15px;
+            width: 100%;
+            max-width: 800px;
+            z-index: 3; /* Por encima del CRT */
+        }
+
+        .pin-card {
+            background: black;
+            border: 1px solid var(--neon-color);
+            padding: 15px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            position: relative;
+            box-shadow: 0 0 5px var(--dim-color);
+        }
+
+        .pin-card:hover {
+            box-shadow: 0 0 15px var(--neon-color);
+            transform: scale(1.02);
+        }
+
+        .pin-card.active {
+            background: var(--neon-color);
+            color: black;
+            box-shadow: 0 0 20px var(--neon-color);
+        }
+
+        .pin-number {
+            font-size: 2em;
+            font-weight: bold;
+            display: block;
+        }
+
+        .pin-label {
+            font-size: 0.8em;
+            text-transform: uppercase;
+        }
+
+        .pin-status {
+            margin-top: 10px;
+            font-size: 0.9em;
+            font-weight: bold;
+        }
+
+        /* Consola de Logs */
+        .console-log {
+            width: 100%;
+            max-width: 800px;
+            height: 150px;
+            background: black;
+            border: 1px solid var(--dim-color);
+            margin-top: 30px;
+            padding: 10px;
+            overflow-y: auto;
+            font-size: 0.8em;
+            color: #00aa00;
+            z-index: 3;
+        }
+        
+        .log-entry::before {
+            content: "> ";
+        }
+
+    </style>
+</head>
+<body>
+
+    <h1>SYSTEM CONTROL // IOT</h1>
+
+    <div class="status-bar">
+        <span id="connection-status">ESTADO: DESCONECTADO</span>
+        <span id="clock">00:00:00</span>
+    </div>
+
+    <div class="grid-container" id="pins-container">
+        <div class="pin-card">Cargando sistema...</div>
+    </div>
+
+    <div class="console-log" id="console">
+        <div class="log-entry">Iniciando sistema...</div>
+    </div>
+
+    <script>
+        const API_URL = 'http://192.168.1.106/api'; 
+
+        const pinsContainer = document.getElementById('pins-container');
+        const consoleLog = document.getElementById('console');
+        const statusText = document.getElementById('connection-status');
+
+        // Función para escribir en la consola estilo hacker
+        function log(msg) {
+            const entry = document.createElement('div');
+            entry.className = 'log-entry';
+            entry.innerText = `${new Date().toLocaleTimeString()} - ${msg}`;
+            consoleLog.prepend(entry);
+        }
+
+        // 1. Obtener estado inicial de todos los pines
+        async function fetchStates() {
+            try {
+                const response = await fetch(`${API_URL}/pins`);
+                if (!response.ok) throw new Error("Error de red");
+                const pins = await response.json();
+                
+                statusText.innerText = "ESTADO: CONECTADO [ONLINE]";
+                statusText.style.color = "var(--neon-color)";
+                renderPins(pins);
+            } catch (error) {
+                statusText.innerText = "ESTADO: ERROR DE CONEXIÓN";
+                statusText.style.color = "red";
+                log("Error crítico: No se puede conectar a la API.");
+            }
+        }
+
+        // 2. Renderizar los botones en pantalla
+        function renderPins(pins) {
+            pinsContainer.innerHTML = ''; // Limpiar
+            pins.forEach(pin => {
+                const card = document.createElement('div');
+                // Si el estado es "1", añade la clase 'active'
+                card.className = `pin-card ${pin.state === '1' ? 'active' : ''}`;
+                
+                card.innerHTML = `
+                    <span class="pin-number">${pin.pin_number}</span>
+                    <span class="pin-label">${pin.name || 'PIN DIGITAL'}</span>
+                    <div class="pin-status">[ ${pin.state === '1' ? 'ON' : 'OFF'} ]</div>
+                `;
+
+                // Evento Click
+                card.onclick = () => togglePin(pin.pin_number, pin.state);
+                
+                pinsContainer.appendChild(card);
+            });
+        }
+
+        // 3. Cambiar estado (Toggle)
+        async function togglePin(pinNumber, currentState) {
+            const newState = currentState === '1' ? '0' : '1';
+            
+            log(`Enviando instrucción al PIN ${pinNumber}: ${newState}...`);
+
+            try {
+                const response = await fetch(`${API_URL}/pin/${pinNumber}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ new_state: newState })
+                });
+
+                const result = await response.json();
+
+                if (result.success || response.ok) {
+                    log(`Éxito: Pin ${pinNumber} actualizado.`);
+                    fetchStates(); // Recargar interfaz para confirmar cambio
+                } else {
+                    log(`Error: ${result.error}`);
+                }
+            } catch (error) {
+                log(`Fallo de transmisión: ${error}`);
+            }
+        }
+
+        // Reloj
+        setInterval(() => {
+            document.getElementById('clock').innerText = new Date().toLocaleTimeString();
+        }, 1000);
+
+        // Iniciar
+        fetchStates();
+
+        // (Opcional) Auto-refrescar cada 5 segundos para ver cambios hechos por otros usuarios
+        setInterval(fetchStates, 5000);
+
+    </script>
+</body>
+</html>
